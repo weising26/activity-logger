@@ -26,6 +26,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
@@ -36,6 +37,9 @@ class MainActivity : AppCompatActivity() {
 
     /** When the activity finished. Null means "now", taken at the moment you save. */
     private var finishedAt: ZonedDateTime? = null
+
+    /** Intervals added to the form, in order. Empty means one steady session. */
+    private val intervals = mutableListOf<Interval>()
 
     private val requestPermissions =
         registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
@@ -76,7 +80,9 @@ class MainActivity : AppCompatActivity() {
             finishedAt = null
             showFinishTime()
         }
+        binding.addIntervalButton.setOnClickListener { addInterval() }
         showFinishTime()
+        showIntervals()
     }
 
     override fun onResume() {
@@ -165,51 +171,118 @@ class MainActivity : AppCompatActivity() {
             ?: getString(R.string.finished_now)
     }
 
-    /** Reads and checks the form. Returns null and shows a message when something is wrong. */
+    /** Adds the interval typed in the small row under "Intervals". */
+    private fun addInterval() {
+        val minutes = binding.intervalMinutesInput.text?.toString()?.trim()?.toIntOrNull()
+        val speed = binding.intervalSpeedInput.text.decimalOrNull()
+        if (minutes == null || minutes !in 1..600 || speed == null || speed < 0.5 || speed > 30.0) {
+            message(getString(R.string.error_interval))
+            return
+        }
+        if (intervals.size >= 30) {
+            message(getString(R.string.error_too_many_intervals))
+            return
+        }
+        intervals += Interval(minutes, speed)
+        binding.intervalMinutesInput.text?.clear()
+        binding.intervalSpeedInput.text?.clear()
+        showIntervals()
+    }
+
+    private fun showIntervals() {
+        val list = binding.intervalList
+        list.removeAllViews()
+        if (intervals.isEmpty()) {
+            list.addView(hintText(getString(R.string.no_intervals)))
+            return
+        }
+        intervals.forEachIndexed { index, interval ->
+            list.addView(
+                row(
+                    getString(R.string.interval_row, index + 1, interval.minutes, oneDecimal(interval.speedKmh), twoDecimals(interval.km)),
+                    getString(R.string.remove) to {
+                        intervals.removeAt(index)
+                        showIntervals()
+                    },
+                )
+            )
+        }
+    }
+
+    /**
+     * Reads and checks the form. Returns null and shows a message when something is wrong.
+     *
+     * Distance, time and average speed fill each other in: any two give the third. With intervals,
+     * the time and distance are added up from them unless typed in.
+     */
     private fun readForm(): Preset? {
+        fun fail(text: String): Preset? {
+            message(text)
+            return null
+        }
         val kind = chipKinds[binding.kindGroup.checkedChipId] ?: ActivityKind.TREADMILL_RUN
+        val parts = intervals.toList()
 
-        val km = binding.distanceInput.text?.toString()?.replace(',', '.')?.toDoubleOrNull()
-        if (km == null || km < 0.1 || km > 50.0) {
-            message(getString(R.string.error_distance))
-            return null
+        val typedKm = binding.distanceInput.text.decimalOrNull()
+        if (!binding.distanceInput.text.isNullOrBlank() && (typedKm == null || typedKm < 0.1 || typedKm > 50.0)) {
+            return fail(getString(R.string.error_distance))
+        }
+        val typedMinutes = binding.minutesInput.text?.toString()?.trim()?.toIntOrNull()
+        if (!binding.minutesInput.text.isNullOrBlank() && (typedMinutes == null || typedMinutes !in 1..600)) {
+            return fail(getString(R.string.error_minutes))
+        }
+        val speed = binding.speedInput.text.decimalOrNull()
+        if (!binding.speedInput.text.isNullOrBlank() && (speed == null || speed < 0.5 || speed > 30.0)) {
+            return fail(getString(R.string.error_speed_range))
         }
 
-        val typedMinutes = binding.minutesInput.text?.toString()?.trim().orEmpty()
-        val minutes = if (typedMinutes.isEmpty()) {
-            (km / kind.typicalSpeedKmh * 60).roundToInt().coerceAtLeast(1)
-        } else {
-            typedMinutes.toIntOrNull()
+        val intervalMinutes = parts.sumOf { it.minutes }
+        val intervalKm = parts.sumOf { it.km }
+
+        val minutes = when {
+            parts.isNotEmpty() -> {
+                if (typedMinutes != null && typedMinutes != intervalMinutes) {
+                    return fail(getString(R.string.error_minutes_mismatch, intervalMinutes))
+                }
+                intervalMinutes
+            }
+            typedMinutes != null -> typedMinutes
+            typedKm != null && speed != null -> (typedKm / speed * 60).roundToInt().coerceAtLeast(1)
+            typedKm != null -> (typedKm / kind.typicalSpeedKmh * 60).roundToInt().coerceAtLeast(1)
+            else -> return fail(getString(R.string.error_distance))
         }
-        if (minutes == null || minutes < 1 || minutes > 600) {
-            message(getString(R.string.error_minutes))
-            return null
+        if (minutes !in 1..600) return fail(getString(R.string.error_minutes))
+
+        val km = when {
+            typedKm != null -> typedKm
+            parts.isNotEmpty() -> roundTo2(intervalKm)
+            speed != null -> roundTo2(speed * minutes / 60.0)
+            else -> return fail(getString(R.string.error_distance))
         }
-        if (km / (minutes / 60.0) > 30.0) {
-            message(getString(R.string.error_speed))
-            return null
+        if (km < 0.1 || km > 50.0) return fail(getString(R.string.error_distance))
+        if (parts.isNotEmpty() && typedKm != null && abs(typedKm - intervalKm) > 0.25 * intervalKm) {
+            return fail(getString(R.string.error_distance_mismatch, twoDecimals(intervalKm)))
+        }
+
+        val actualSpeed = km / (minutes / 60.0)
+        if (actualSpeed > 30.0) return fail(getString(R.string.error_speed))
+        if (speed != null && abs(actualSpeed - speed) > 0.2 * speed) {
+            return fail(getString(R.string.error_speed_mismatch, oneDecimal(actualSpeed)))
         }
 
         val typedCalories = binding.caloriesInput.text?.toString()?.trim().orEmpty()
         val calories = if (typedCalories.isEmpty()) null else typedCalories.toIntOrNull()
         if (typedCalories.isNotEmpty() && (calories == null || calories < 1 || calories > 3000)) {
-            message(getString(R.string.error_calories))
-            return null
+            return fail(getString(R.string.error_calories))
         }
-        return Preset(kind, km, minutes, calories)
+        return Preset(kind, km, minutes, calories, speed, parts)
     }
 
     private fun save(entry: Preset) {
         val end = finishedAt?.toInstant() ?: Instant.now()
         lifecycleScope.launch {
             runCatching {
-                health.logActivity(
-                    kind = entry.kind,
-                    distanceKm = entry.distanceKm,
-                    duration = Duration.ofMinutes(entry.minutes.toLong()),
-                    end = end,
-                    calories = entry.calories,
-                )
+                health.logActivity(entry, end)
             }.onSuccess {
                 message(getString(R.string.saved))
                 // Go back to "now" so the same past time isn't reused by accident.
@@ -222,12 +295,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun describe(kind: ActivityKind?, km: Double?, minutes: Long, calories: Double?): String {
-        val name = kind?.let { getString(it.labelRes) } ?: "Exercise"
-        val distance = km?.let { String.format(Locale.getDefault(), "%.2f km", it) } ?: "no distance"
-        val kcal = calories?.let { " · ${it.roundToInt()} kcal" }.orEmpty()
-        return "$name · $distance · $minutes min$kcal"
+    /** One line such as "Treadmill run · 3.20 km · 30 min · 6.4 km/h avg · 3 intervals · 250 kcal". */
+    private fun describe(kind: ActivityKind?, km: Double?, minutes: Long, calories: Double?, intervalCount: Int): String {
+        val parts = mutableListOf(kind?.let { getString(it.labelRes) } ?: "Exercise")
+        parts += km?.let { "${twoDecimals(it)} km" } ?: "no distance"
+        parts += "$minutes min"
+        if (km != null && minutes > 0) parts += "${oneDecimal(km / (minutes / 60.0))} km/h avg"
+        if (intervalCount > 0) parts += getString(R.string.intervals_count, intervalCount)
+        calories?.let { parts += "${it.roundToInt()} kcal" }
+        return parts.joinToString(" · ")
     }
+
+    private fun oneDecimal(value: Double) = String.format(Locale.getDefault(), "%.1f", value)
+
+    private fun twoDecimals(value: Double) = String.format(Locale.getDefault(), "%.2f", value)
+
+    private fun roundTo2(value: Double) = (value * 100).roundToInt() / 100.0
+
+    /** Reads a decimal number, accepting a comma as the decimal mark. Null when empty or not a number. */
+    private fun CharSequence?.decimalOrNull(): Double? =
+        this?.toString()?.trim()?.replace(',', '.')?.takeIf { it.isNotEmpty() }?.toDoubleOrNull()
 
     private fun showPresets() {
         val list = binding.presetList
@@ -240,7 +327,7 @@ class MainActivity : AppCompatActivity() {
         saved.forEachIndexed { index, preset ->
             list.addView(
                 row(
-                    describe(preset.kind, preset.distanceKm, preset.minutes.toLong(), preset.calories?.toDouble()),
+                    describe(preset.kind, preset.distanceKm, preset.minutes.toLong(), preset.calories?.toDouble(), preset.intervals.size),
                     getString(R.string.log) to { save(preset) },
                     getString(R.string.delete) to {
                         presets.removeAt(index)
@@ -267,7 +354,7 @@ class MainActivity : AppCompatActivity() {
             items.forEach { item ->
                 val minutes = Duration.between(item.start, item.end).toMinutes()
                 val label = timeFormat.format(item.end) + "\n" +
-                    describe(item.kind, item.distanceKm, minutes, item.calories)
+                    describe(item.kind, item.distanceKm, minutes, item.calories, item.intervals)
                 list.addView(
                     row(label, getString(R.string.delete) to {
                         lifecycleScope.launch {

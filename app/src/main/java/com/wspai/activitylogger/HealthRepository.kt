@@ -5,14 +5,17 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ExerciseLap
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.SpeedRecord
 import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
+import androidx.health.connect.client.units.Velocity
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -25,6 +28,7 @@ data class LoggedActivity(
     val kind: ActivityKind?,
     val distanceKm: Double?,
     val calories: Double?,
+    val intervals: Int,
 )
 
 /** All Health Connect access lives here. */
@@ -37,6 +41,8 @@ class HealthRepository(private val context: Context) {
         HealthPermission.getWritePermission(DistanceRecord::class),
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
         HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class),
+        HealthPermission.getReadPermission(SpeedRecord::class),
+        HealthPermission.getWritePermission(SpeedRecord::class),
     )
 
     private val client by lazy { HealthConnectClient.getOrCreate(context) }
@@ -47,22 +53,28 @@ class HealthRepository(private val context: Context) {
         client.permissionController.getGrantedPermissions().containsAll(permissions)
 
     /**
-     * Saves one finished activity: an exercise session, one distance record for the same time and,
-     * if given, the calories shown by the machine. [end] must not be in the future. Every record is
-     * marked as a manual entry so other apps can tell it was typed in.
+     * Saves one finished activity that ended at [end], which must not be in the future:
+     * - an exercise session, with one lap per interval if intervals were given;
+     * - one distance record for the whole session;
+     * - the calories shown by the machine, if given;
+     * - the speeds the user entered, if any: each interval's speed, or else the average speed.
+     * Every record is marked as a manual entry so other apps can tell it was typed in.
      */
-    suspend fun logActivity(
-        kind: ActivityKind,
-        distanceKm: Double,
-        duration: Duration,
-        end: Instant,
-        calories: Int?,
-    ) {
+    suspend fun logActivity(entry: Preset, end: Instant) {
         require(!end.isAfter(Instant.now())) { "The finish time can't be in the future." }
-        val start = end.minus(duration)
+        val start = end.minus(Duration.ofMinutes(entry.minutes.toLong()))
         val zone = ZoneId.systemDefault().rules
         val startOffset = zone.getOffset(start)
         val endOffset = zone.getOffset(end)
+
+        // Intervals run one after another from the start of the session.
+        val spans = mutableListOf<Triple<Instant, Instant, Interval>>()
+        var cursor = start
+        entry.intervals.forEach { interval ->
+            val next = cursor.plus(Duration.ofMinutes(interval.minutes.toLong()))
+            spans += Triple(cursor, next, interval)
+            cursor = next
+        }
 
         val records = mutableListOf<Record>(
             ExerciseSessionRecord(
@@ -71,25 +83,49 @@ class HealthRepository(private val context: Context) {
                 endTime = end,
                 endZoneOffset = endOffset,
                 metadata = Metadata.manualEntry(),
-                exerciseType = kind.exerciseType,
-                title = context.getString(kind.labelRes),
+                exerciseType = entry.kind.exerciseType,
+                title = context.getString(entry.kind.labelRes),
+                laps = spans.map { (lapStart, lapEnd, interval) ->
+                    ExerciseLap(startTime = lapStart, endTime = lapEnd, length = Length.kilometers(interval.km))
+                },
             ),
             DistanceRecord(
                 startTime = start,
                 startZoneOffset = startOffset,
                 endTime = end,
                 endZoneOffset = endOffset,
-                distance = Length.kilometers(distanceKm),
+                distance = Length.kilometers(entry.distanceKm),
                 metadata = Metadata.manualEntry(),
             ),
         )
-        if (calories != null) {
+        if (entry.calories != null) {
             records += ActiveCaloriesBurnedRecord(
                 startTime = start,
                 startZoneOffset = startOffset,
                 endTime = end,
                 endZoneOffset = endOffset,
-                energy = Energy.kilocalories(calories.toDouble()),
+                energy = Energy.kilocalories(entry.calories.toDouble()),
+                metadata = Metadata.manualEntry(),
+            )
+        }
+
+        // Speed: a steady value across each interval (a point at its start and just before its
+        // end), or the average speed across the whole session.
+        val steadyParts = when {
+            spans.isNotEmpty() -> spans.map { (s, e, interval) -> Triple(s, e, interval.speedKmh) }
+            entry.speedKmh != null -> listOf(Triple(start, end, entry.speedKmh))
+            else -> emptyList()
+        }
+        if (steadyParts.isNotEmpty()) {
+            records += SpeedRecord(
+                startTime = start,
+                startZoneOffset = startOffset,
+                endTime = end,
+                endZoneOffset = endOffset,
+                samples = steadyParts.flatMap { (s, e, kmh) ->
+                    val speed = Velocity.kilometersPerHour(kmh)
+                    listOf(SpeedRecord.Sample(s, speed), SpeedRecord.Sample(e.minusSeconds(1), speed))
+                },
                 metadata = Metadata.manualEntry(),
             )
         }
@@ -127,11 +163,12 @@ class HealthRepository(private val context: Context) {
                     kind = ActivityKind.fromSession(session.exerciseType, session.title, treadmillWalkTitle),
                     distanceKm = km.takeIf { it > 0.0 },
                     calories = kcal.takeIf { it > 0.0 },
+                    intervals = session.laps.size,
                 )
             }
     }
 
-    /** Removes the session and the distance and calories this app wrote for the same time span. */
+    /** Removes the session and the distance, calories and speed this app wrote for the same time span. */
     suspend fun delete(activity: LoggedActivity) {
         client.deleteRecords(
             ExerciseSessionRecord::class,
@@ -142,5 +179,6 @@ class HealthRepository(private val context: Context) {
         val span = TimeRangeFilter.between(activity.start, activity.end)
         client.deleteRecords(DistanceRecord::class, span)
         client.deleteRecords(ActiveCaloriesBurnedRecord::class, span)
+        client.deleteRecords(SpeedRecord::class, span)
     }
 }
