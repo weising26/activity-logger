@@ -1,12 +1,23 @@
 # Activity Logger
 
-A small Android app for learning [Health Connect](https://developer.android.com/health-and-fitness/health-connect). You type in a walk or a run (or tap a saved preset), and the app saves it to Health Connect on the phone. It can also list and delete the activities it saved.
+A small Android app for logging gym treadmill sessions (and ordinary walks and runs) to [Health Connect](https://developer.android.com/health-and-fitness/health-connect). You type in what the treadmill display shows, or tap a saved preset, and the app saves it on the phone. It can also list and delete the activities it saved.
 
-Every activity is saved honestly:
+Every activity is saved as you entered it:
 
-- **Marked as a manual entry**, so other apps can tell it was typed in rather than measured.
-- **Ends at the moment you save it**, never in the future.
-- **One exercise session plus one distance record** covering the same time.
+- **Marked as a manual entry**, so other apps can tell it was typed in rather than measured by a sensor.
+- **Ends when you finished**: "now" by default, or a date and time you pick. Never in the future.
+- **One exercise session, one distance record and, if given, one active-calories record**, all covering the same time.
+
+Activity types:
+
+| In the app | Saved in Health Connect as |
+| --- | --- |
+| Treadmill run | Running (treadmill) |
+| Treadmill walk | Walking, titled "Treadmill walk" (Health Connect has no treadmill-walk type) |
+| Run | Running |
+| Walk | Walking |
+
+To see the entries in Google Fit, turn on **Google Fit → Profile → Settings → Sync Fit with Health Connect**.
 
 The app has no account, no server, no ads and no analytics.
 
@@ -16,7 +27,8 @@ The app has no account, no server, no ads and no analytics.
 | --- | --- |
 | Checking whether Health Connect is installed | `MainActivity.refresh()` |
 | Asking for Health Connect permissions | `MainActivity.requestPermissions`, `HealthRepository.permissions` |
-| Writing an exercise session and distance | `HealthRepository.logActivity()` |
+| Writing an exercise session, distance and calories | `HealthRepository.logActivity()` |
+| Picking a past finish time | `MainActivity.pickFinishTime()` |
 | Reading back only this app's data | `HealthRepository.recentActivities()` |
 | Deleting this app's data | `HealthRepository.delete()` |
 | The privacy screen Health Connect links to | `PrivacyPolicyActivity`, `AndroidManifest.xml` |
@@ -25,9 +37,10 @@ The app has no account, no server, no ads and no analytics.
 ## Using it
 
 1. Install the app and open it.
-2. Tap **Grant access** and allow exercise and distance access.
-3. Choose **Walk** or **Run**, enter a distance (0.1–50 km) and, optionally, the time in minutes. Leave the time empty to use a typical pace: 5 km/h walking, 10 km/h running.
-4. Tap **Save to Health Connect**, or **Save as preset** to keep it for later.
+2. Tap **Grant access** and allow exercise, distance and active-calories access.
+3. Choose the activity type and enter the distance (0.1–50 km) from the treadmill display. Optionally add the time in minutes and the calories. Leave the time empty to use a typical pace: 5 km/h walking, 10 km/h running.
+4. If you're logging later, tap **Change** next to "Finished" and pick when you finished.
+5. Tap **Save to Health Connect**, or **Save as preset** to keep it for later. After each save the finish time goes back to "now".
 
 The app only works on phones with Health Connect: built into Android 14 and newer, or installed from Google Play on Android 9–13.
 

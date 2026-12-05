@@ -17,9 +17,17 @@
 
     <string name="walk">Walk</string>
     <string name="run">Run</string>
+    <string name="treadmill_walk">Treadmill walk</string>
+    <string name="treadmill_run">Treadmill run</string>
     <string name="distance_hint">Distance (km)</string>
     <string name="minutes_hint">Duration (minutes, optional)</string>
     <string name="minutes_helper">Leave empty to use a typical pace (5 km/h walking, 10 km/h running).</string>
+    <string name="calories_hint">Calories (kcal, optional)</string>
+    <string name="calories_helper">As shown on the treadmill display.</string>
+    <string name="finished_now">Finished: just now</string>
+    <string name="finished_at">Finished: %1$s</string>
+    <string name="change_time">Change</string>
+    <string name="use_now">Now</string>
     <string name="save">Save to Health Connect</string>
     <string name="save_preset">Save as preset</string>
 
@@ -33,7 +41,9 @@
     <string name="error_distance">Enter a distance between 0.1 and 50 km.</string>
     <string name="error_minutes">Enter a duration between 1 and 600 minutes.</string>
     <string name="error_speed">That pace is faster than 30 km/h. Check the distance and time.</string>
+    <string name="error_calories">Enter calories between 1 and 3000, or leave the field empty.</string>
+    <string name="error_future">The finish time can\'t be in the future.</string>
     <string name="error_generic">Something went wrong: %1$s</string>
 
-    <string name="privacy_text">Activity Logger saves walks and runs that you type in to Health Connect on this phone.\n\nIt asks to read and write exercise sessions and distance so it can save new entries and list the ones it created. Every entry is marked as a manual entry.\n\nThe app has no account, sends no data to any server, shows no ads and has no analytics. You can remove its data at any time from the app or from Health Connect.</string>
+    <string name="privacy_text">Activity Logger saves walks, runs and treadmill sessions that you type in to Health Connect on this phone.\n\nIt asks to read and write exercise sessions, distance and active calories so it can save new entries and list the ones it created. Every entry is marked as a manual entry.\n\nThe app has no account, sends no data to any server, shows no ads and has no analytics. You can remove its data at any time from the app or from Health Connect.</string>
 </resources>
