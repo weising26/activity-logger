@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
+import androidx.work.WorkManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
 import com.wspai.activitylogger.databinding.ActivityMainBinding
@@ -34,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var health: HealthRepository
     private lateinit var presets: PresetStore
+    private lateinit var homeAssistant: HomeAssistantSettings
 
     /** When the activity finished. Null means "now", taken at the moment you save. */
     private var finishedAt: ZonedDateTime? = null
@@ -83,11 +85,58 @@ class MainActivity : AppCompatActivity() {
         binding.addIntervalButton.setOnClickListener { addInterval() }
         showFinishTime()
         showIntervals()
+        setUpHomeAssistant()
+    }
+
+    private fun setUpHomeAssistant() {
+        homeAssistant = HomeAssistantSettings(this)
+        binding.haUrlInput.setText(homeAssistant.url)
+        binding.haWebhookInput.setText(homeAssistant.webhookId)
+        binding.haPhoneNameInput.setText(homeAssistant.phoneName)
+        binding.haSaveButton.setOnClickListener {
+            val url = binding.haUrlInput.text?.toString()?.trim().orEmpty()
+            if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+                message(getString(R.string.ha_bad_url))
+                return@setOnClickListener
+            }
+            homeAssistant.url = url
+            homeAssistant.webhookId = binding.haWebhookInput.text?.toString().orEmpty()
+            homeAssistant.phoneName = binding.haPhoneNameInput.text?.toString().orEmpty()
+            binding.haPhoneNameInput.setText(homeAssistant.phoneName)
+            message(getString(R.string.ha_saved))
+            HomeAssistantSync.sendSoon(this, now = true)
+            showHomeAssistantStatus()
+        }
+        binding.haSendNowButton.setOnClickListener { HomeAssistantSync.sendSoon(this, now = true) }
+        binding.haKeyText.text = getString(R.string.ha_key_text, homeAssistant.phoneId, homeAssistant.key)
+        WorkManager.getInstance(this)
+            .getWorkInfosForUniqueWorkLiveData(HomeAssistantSync.WORK_NAME)
+            .observe(this) { showHomeAssistantStatus() }
+    }
+
+    private fun showHomeAssistantStatus() {
+        if (!homeAssistant.isConfigured) {
+            binding.haStatusText.text = getString(R.string.ha_status_off)
+            return
+        }
+        val waiting = homeAssistant.queued().size
+        val lines = mutableListOf<String>()
+        lines += when {
+            waiting > 0 -> getString(R.string.ha_status_waiting, waiting)
+            homeAssistant.lastSentAt > 0 ->
+                getString(R.string.ha_status_ok, timeFormat.format(Instant.ofEpochMilli(homeAssistant.lastSentAt)))
+            else -> getString(R.string.ha_status_ok_never)
+        }
+        homeAssistant.lastError?.takeIf { waiting > 0 }?.let { lines += getString(R.string.ha_status_error, it) }
+        binding.haStatusText.text = lines.joinToString("\n")
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
+        // Anything logged away from home goes out now if Home Assistant can be reached.
+        if (homeAssistant.queued().isNotEmpty()) HomeAssistantSync.sendSoon(this, now = true)
+        showHomeAssistantStatus()
     }
 
     /** Checks Health Connect and permissions, then shows the right part of the screen. */
@@ -284,6 +333,7 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 health.logActivity(entry, end)
             }.onSuccess {
+                HomeAssistantSync.queueSession(this@MainActivity, entry, end, source = "app")
                 message(getString(R.string.saved))
                 // Go back to "now" so the same past time isn't reused by accident.
                 finishedAt = null
@@ -327,7 +377,8 @@ class MainActivity : AppCompatActivity() {
         saved.forEachIndexed { index, preset ->
             list.addView(
                 row(
-                    describe(preset.kind, preset.distanceKm, preset.minutes.toLong(), preset.calories?.toDouble(), preset.intervals.size),
+                    "#${index + 1}  " +
+                        describe(preset.kind, preset.distanceKm, preset.minutes.toLong(), preset.calories?.toDouble(), preset.intervals.size),
                     getString(R.string.log) to { save(preset) },
                     getString(R.string.delete) to {
                         presets.removeAt(index)

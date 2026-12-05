@@ -22,7 +22,7 @@ Activity types:
 
 To see the entries in Google Fit, turn on **Google Fit → Profile → Settings → Sync Fit with Health Connect**.
 
-The app has no account, no server, no ads and no analytics.
+The app has no account, no ads and no analytics. It only connects to the internet if you set up Home Assistant, and then only to your Home Assistant.
 
 ## What it shows you how to do
 
@@ -33,6 +33,8 @@ The app has no account, no server, no ads and no analytics.
 | Writing an exercise session with laps, distance, speed and calories | `HealthRepository.logActivity()` |
 | Filling in distance, time and speed from each other | `MainActivity.readForm()` |
 | Keeping content clear of the system bars (Android 15+) | `Insets.kt` |
+| Sending to a webhook, with a queue that retries in the background | `HomeAssistantSync`, `HomeAssistantSettings` |
+| Taking commands from another app, protected by a key | `LogPresetReceiver` |
 | Picking a past finish time | `MainActivity.pickFinishTime()` |
 | Reading back only this app's data | `HealthRepository.recentActivities()` |
 | Deleting this app's data | `HealthRepository.delete()` |
@@ -51,6 +53,47 @@ The app has no account, no server, no ads and no analytics.
 The history shows each session's average speed (distance ÷ time) and how many intervals it had.
 
 The app only works on phones with Health Connect: built into Android 14 and newer, or installed from Google Play on Android 9–13.
+
+## Home Assistant (optional)
+
+### Sessions into Home Assistant
+
+1. In Home Assistant, create an automation with a **Webhook** trigger (POST, local only is fine). Pick a long random webhook ID and keep it private.
+2. In the app, under **Home Assistant**, enter Home Assistant's address (for example `http://192.168.1.10:8123`), the webhook ID and a name for this phone, then tap **Save**.
+
+After each save, the app posts the session as JSON to `<address>/api/webhook/<webhook ID>`:
+
+```json
+{
+  "event": "session", "phone_id": "abcdefgh", "phone_name": "My phone", "source": "app",
+  "type": "treadmill_run", "type_label": "Treadmill run",
+  "start": "2026-12-06T18:00+08:00", "end": "2026-12-06T18:30+08:00",
+  "distance_km": 3.2, "duration_min": 30, "avg_speed_kmh": 6.4, "calories": 250,
+  "interval_count": 2, "intervals": [{"minutes": 10, "speed_kmh": 6.0}, {"minutes": 20, "speed_kmh": 6.6}]
+}
+```
+
+`source` is `home_assistant` when Home Assistant asked for the session (see below). Problems are sent as `{"event": "error", "phone_id": ..., "phone_name": ..., "message": ...}`.
+
+If Home Assistant can't be reached, for example at the gym, sessions wait on the phone and are sent once it can: the app tries again in the background, and whenever you open it.
+
+**Several phones:** every phone sends its own random `phone_id` and its name, so the automation can keep each phone apart. One automation, publishing MQTT discovery per `phone_id`, gives each phone its own device ("Activity Logger <phone name>") with last-session sensors.
+
+### Logging a preset from Home Assistant
+
+The Home Assistant app on the phone passes the command on to Activity Logger. You choose the phone by choosing its notify action, so a command only ever reaches that one phone. Each phone has its own key, shown in the app under **Home Assistant**. Presets are numbered #1, #2… as listed in the app.
+
+```yaml
+action: notify.mobile_app_my_phone
+data:
+  message: command_broadcast_intent
+  data:
+    intent_package_name: com.wspai.activitylogger
+    intent_action: com.wspai.activitylogger.LOG_PRESET
+    intent_extras: "key:<this phone's key>:String,preset:1"
+```
+
+The session ends when the command arrives, and is sent back to Home Assistant like any other. A wrong key is ignored. A missing preset or missing Health Connect access is reported back as an `error` event.
 
 ## Building
 
