@@ -1,9 +1,12 @@
 package com.wspai.activitylogger
 
+import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.Gravity
@@ -11,11 +14,11 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
-import androidx.work.WorkManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
 import com.wspai.activitylogger.databinding.ActivityMainBinding
@@ -48,7 +51,10 @@ class MainActivity : AppCompatActivity() {
             refresh()
         }
 
-    private val timeFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+    private val requestNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val timeFormat =DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
         .withZone(ZoneId.systemDefault())
 
     private val chipKinds by lazy {
@@ -88,55 +94,29 @@ class MainActivity : AppCompatActivity() {
         setUpHomeAssistant()
     }
 
+    /** Shows this phone's key, and asks once to show notifications for presets Home Assistant logs. */
     private fun setUpHomeAssistant() {
         homeAssistant = HomeAssistantSettings(this)
-        binding.haUrlInput.setText(homeAssistant.url)
-        binding.haWebhookInput.setText(homeAssistant.webhookId)
-        binding.haPhoneNameInput.setText(homeAssistant.phoneName)
-        binding.haSaveButton.setOnClickListener {
-            val url = binding.haUrlInput.text?.toString()?.trim().orEmpty()
-            if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
-                message(getString(R.string.ha_bad_url))
-                return@setOnClickListener
-            }
-            homeAssistant.url = url
-            homeAssistant.webhookId = binding.haWebhookInput.text?.toString().orEmpty()
-            homeAssistant.phoneName = binding.haPhoneNameInput.text?.toString().orEmpty()
-            binding.haPhoneNameInput.setText(homeAssistant.phoneName)
-            message(getString(R.string.ha_saved))
-            HomeAssistantSync.sendSoon(this, now = true)
-            showHomeAssistantStatus()
+        showHomeAssistantKey()
+        binding.haNewKeyButton.setOnClickListener {
+            homeAssistant.newKey()
+            showHomeAssistantKey()
+            message(getString(R.string.ha_new_key_done))
         }
-        binding.haSendNowButton.setOnClickListener { HomeAssistantSync.sendSoon(this, now = true) }
-        binding.haKeyText.text = getString(R.string.ha_key_text, homeAssistant.phoneId, homeAssistant.key)
-        WorkManager.getInstance(this)
-            .getWorkInfosForUniqueWorkLiveData(HomeAssistantSync.WORK_NAME)
-            .observe(this) { showHomeAssistantStatus() }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
-    private fun showHomeAssistantStatus() {
-        if (!homeAssistant.isConfigured) {
-            binding.haStatusText.text = getString(R.string.ha_status_off)
-            return
-        }
-        val waiting = homeAssistant.queued().size
-        val lines = mutableListOf<String>()
-        lines += when {
-            waiting > 0 -> getString(R.string.ha_status_waiting, waiting)
-            homeAssistant.lastSentAt > 0 ->
-                getString(R.string.ha_status_ok, timeFormat.format(Instant.ofEpochMilli(homeAssistant.lastSentAt)))
-            else -> getString(R.string.ha_status_ok_never)
-        }
-        homeAssistant.lastError?.takeIf { waiting > 0 }?.let { lines += getString(R.string.ha_status_error, it) }
-        binding.haStatusText.text = lines.joinToString("\n")
+    private fun showHomeAssistantKey() {
+        binding.haKeyText.text = getString(R.string.ha_key_text, homeAssistant.key)
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
-        // Anything logged away from home goes out now if Home Assistant can be reached.
-        if (homeAssistant.queued().isNotEmpty()) HomeAssistantSync.sendSoon(this, now = true)
-        showHomeAssistantStatus()
     }
 
     /** Checks Health Connect and permissions, then shows the right part of the screen. */
@@ -333,7 +313,6 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 health.logActivity(entry, end)
             }.onSuccess {
-                HomeAssistantSync.queueSession(this@MainActivity, entry, end, source = "app")
                 message(getString(R.string.saved))
                 // Go back to "now" so the same past time isn't reused by accident.
                 finishedAt = null

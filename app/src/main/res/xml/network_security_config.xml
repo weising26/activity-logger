@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!--
-    Home Assistant on a home network is usually reached over plain http (for example
-    http://192.168.1.10:8123), so the app allows it. The only connection the app makes is to the
-    Home Assistant address you enter.
--->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
-</network-security-config>

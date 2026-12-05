@@ -1,0 +1,11 @@
+{
+  "domain": "activity_logger",
+  "name": "Activity Logger",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["mobile_app"],
+  "integration_type": "device",
+  "iot_class": "cloud_push",
+  "requirements": [],
+  "version": "0.1.0"
+}

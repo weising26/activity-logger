@@ -22,7 +22,7 @@ Activity types:
 
 To see the entries in Google Fit, turn on **Google Fit → Profile → Settings → Sync Fit with Health Connect**.
 
-The app has no account, no ads and no analytics. It only connects to the internet if you set up Home Assistant, and then only to your Home Assistant.
+The app has no account, no server, no ads and no analytics, and no internet permission.
 
 ## What it shows you how to do
 
@@ -33,8 +33,8 @@ The app has no account, no ads and no analytics. It only connects to the interne
 | Writing an exercise session with laps, distance, speed and calories | `HealthRepository.logActivity()` |
 | Filling in distance, time and speed from each other | `MainActivity.readForm()` |
 | Keeping content clear of the system bars (Android 15+) | `Insets.kt` |
-| Sending to a webhook, with a queue that retries in the background | `HomeAssistantSync`, `HomeAssistantSettings` |
-| Taking commands from another app, protected by a key | `LogPresetReceiver` |
+| Taking commands from another app, protected by a key | `LogPresetReceiver`, `HomeAssistantSettings` |
+| A Home Assistant integration with a config flow, buttons and an action | `custom_components/activity_logger` |
 | Picking a past finish time | `MainActivity.pickFinishTime()` |
 | Reading back only this app's data | `HealthRepository.recentActivities()` |
 | Deleting this app's data | `HealthRepository.delete()` |
@@ -56,32 +56,43 @@ The app only works on phones with Health Connect: built into Android 14 and newe
 
 ## Home Assistant (optional)
 
-### Sessions into Home Assistant
+Home Assistant can log your presets on a phone: from a dashboard button, an automation, a script, a voice command or an NFC tag. The command goes through the Home Assistant app on that phone, so it works wherever the phone is. Nothing is sent from Activity Logger to Home Assistant.
 
-1. In Home Assistant, create an automation with a **Webhook** trigger (POST, local only is fine). Pick a long random webhook ID and keep it private.
-2. In the app, under **Home Assistant**, enter Home Assistant's address (for example `http://192.168.1.10:8123`), the webhook ID and a name for this phone, then tap **Save**.
+The integration for Home Assistant is in [`custom_components/activity_logger`](custom_components/activity_logger).
 
-After each save, the app posts the session as JSON to `<address>/api/webhook/<webhook ID>`:
+### Installing the integration
 
-```json
-{
-  "event": "session", "phone_id": "abcdefgh", "phone_name": "My phone", "source": "app",
-  "type": "treadmill_run", "type_label": "Treadmill run",
-  "start": "2026-12-06T18:00+08:00", "end": "2026-12-06T18:30+08:00",
-  "distance_km": 3.2, "duration_min": 30, "avg_speed_kmh": 6.4, "calories": 250,
-  "interval_count": 2, "intervals": [{"minutes": 10, "speed_kmh": 6.0}, {"minutes": 20, "speed_kmh": 6.6}]
-}
+Copy the `custom_components/activity_logger` folder to `/config/custom_components/` in Home Assistant, for example from Windows (it asks for your SSH password):
+
+```powershell
+scp -r .\custom_components\activity_logger root@<home assistant address>:/config/custom_components/
 ```
 
-`source` is `home_assistant` when Home Assistant asked for the session (see below). Problems are sent as `{"event": "error", "phone_id": ..., "phone_name": ..., "message": ...}`.
+Or add this repository to HACS as a custom repository (category Integration), if HACS can reach it. Then restart Home Assistant.
 
-If Home Assistant can't be reached, for example at the gym, sessions wait on the phone and are sent once it can: the app tries again in the background, and whenever you open it.
+### Adding a phone
 
-**Several phones:** every phone sends its own random `phone_id` and its name, so the automation can keep each phone apart. One automation, publishing MQTT discovery per `phone_id`, gives each phone its own device ("Activity Logger <phone name>") with last-session sensors.
+1. The phone needs both the Home Assistant app and Activity Logger.
+2. In Activity Logger, scroll to **Home Assistant** and copy the key (press and hold).
+3. In Home Assistant, go to **Settings → Devices & services → Add integration → Activity Logger**:
+   - pick the phone;
+   - paste the key;
+   - list the preset names in the same order as in the app, one per line. The first line is #1.
 
-### Logging a preset from Home Assistant
+The phone becomes a device, **Activity Logger <phone name>**, with a **Log #1 …** button for each preset. There's also an action, `activity_logger.log_preset`:
 
-The Home Assistant app on the phone passes the command on to Activity Logger. You choose the phone by choosing its notify action, so a command only ever reaches that one phone. Each phone has its own key, shown in the app under **Home Assistant**. Presets are numbered #1, #2… as listed in the app.
+```yaml
+action: activity_logger.log_preset
+data:
+  device_id: <the Activity Logger device>
+  preset: 1
+```
+
+Add the integration once per phone: each phone is its own device with its own key, and a command only ever reaches the phone you picked. When you add, remove or reorder presets in the app, or tap **New key**, update the integration with **Configure**.
+
+The session ends when the command arrives, like tapping **Log** in the app. The phone shows a notification saying what was logged, or why it couldn't be (wrong key, no such preset, no Health Connect access).
+
+Under the hood, the integration sends this through the phone's Home Assistant app:
 
 ```yaml
 action: notify.mobile_app_my_phone
@@ -92,8 +103,6 @@ data:
     intent_action: com.wspai.activitylogger.LOG_PRESET
     intent_extras: "key:<this phone's key>:String,preset:1"
 ```
-
-The session ends when the command arrives, and is sent back to Home Assistant like any other. A wrong key is ignored. A missing preset or missing Health Connect access is reported back as an `error` event.
 
 ## Building
 

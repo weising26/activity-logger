@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a phone",
+        "description": "Pick a phone that has both the Home Assistant app and Activity Logger. In Activity Logger, scroll to Home Assistant and copy the key. List the presets in the same order as in the app, one per line: the first line is #1.",
+        "data": {
+          "phone_device_id": "Phone",
+          "key": "Key from Activity Logger",
+          "presets": "Preset names, one per line"
+        }
+      }
+    },
+    "error": {
+      "invalid_key": "The key is the 12 letters shown in Activity Logger.",
+      "no_presets": "Enter at least one preset name.",
+      "too_many_presets": "Enter up to 30 presets.",
+      "no_notify": "This phone's Home Assistant app notify action wasn't found. Is the Home Assistant app set up on it?"
+    },
+    "abort": {
+      "already_configured": "This phone is already added."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Key and presets",
+        "description": "Update these when you make a new key in Activity Logger, or add, remove or reorder presets there.",
+        "data": {
+          "key": "Key from Activity Logger",
+          "presets": "Preset names, one per line"
+        }
+      }
+    },
+    "error": {
+      "invalid_key": "The key is the 12 letters shown in Activity Logger.",
+      "no_presets": "Enter at least one preset name.",
+      "too_many_presets": "Enter up to 30 presets."
+    }
+  },
+  "services": {
+    "log_preset": {
+      "name": "Log preset",
+      "description": "Logs one of the presets in the Activity Logger app on a phone, ending now. The phone shows a notification with the result.",
+      "fields": {
+        "device_id": {
+          "name": "Phone",
+          "description": "The Activity Logger device of the phone."
+        },
+        "preset": {
+          "name": "Preset number",
+          "description": "As numbered in the app: 1 is the first preset."
+        }
+      }
+    }
+  }
+}
