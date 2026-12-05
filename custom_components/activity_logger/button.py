@@ -11,7 +11,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_PHONE_DEVICE_ID, CONF_PRESETS, DOMAIN
-from .phone import async_log_preset
+from .phone import async_log_preset, button_name
 
 
 async def async_setup_entry(
@@ -39,7 +39,7 @@ class PresetButton(ButtonEntity):
     def __init__(self, entry: ConfigEntry, number: int, name: str) -> None:
         self._entry = entry
         self._number = number
-        self._attr_name = f"Log #{number} {name}"
+        self._attr_name = button_name(number, name)
         self._attr_unique_id = f"{entry.entry_id}_preset_{number}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
@@ -50,12 +50,14 @@ class PresetButton(ButtonEntity):
 
     async def async_added_to_hass(self) -> None:
         """Show this device as connected through the phone it runs on."""
-        phone = dr.async_get(self.hass).async_get(self._entry.data[CONF_PHONE_DEVICE_ID])
-        if phone is not None and phone.identifiers:
-            registry = dr.async_get(self.hass)
-            device = registry.async_get_device(identifiers={(DOMAIN, self._entry.entry_id)})
-            if device is not None and device.via_device_id != phone.id:
-                registry.async_update_device(device.id, via_device_id=phone.id)
+        devices = dr.async_get(self.hass)
+        phone = devices.async_get(self._entry.data[CONF_PHONE_DEVICE_ID])
+        entity = er.async_get(self.hass).async_get(self.entity_id)
+        if phone is None or entity is None or entity.device_id is None:
+            return
+        device = devices.async_get(entity.device_id)
+        if device is not None and device.via_device_id != phone.id:
+            devices.async_update_device(device.id, via_device_id=phone.id)
 
     async def async_press(self) -> None:
         await async_log_preset(self.hass, self._entry, self._number)

@@ -19,16 +19,29 @@ from .const import (
     MAX_PRESETS,
 )
 
-_NUMBER_PREFIX = re.compile(r"^\s*#?\d+\s*[:.)-]\s*")
+# A number in front of a preset name: "#2", "#2 ", "#2:", "2:", "2." or a bare "2". A number
+# that's part of the name, as in "5k run", is kept.
+_NUMBER_PREFIX = re.compile(r"^\s*(?:#\d+\s*[:.)-]?\s*|\d+\s*(?:[:.)-]\s*|$))")
+
+
+def clean_preset_name(name: str) -> str:
+    """The name without a leading number; empty if the line was only a number."""
+    return _NUMBER_PREFIX.sub("", name, count=1).strip()
 
 
 def parse_presets(text: str) -> list[str]:
-    """Turn the form's text into preset names, one per line, in order.
+    """Turn the form's text into preset names, one per non-blank line, in order.
 
-    A leading number such as "1:" or "#2." is dropped, so the list can be typed either way.
+    A leading number such as "#1" or "2:" is dropped, so the list can be typed either way.
+    A line with only a number still counts as a preset, without a name.
     """
-    names = [_NUMBER_PREFIX.sub("", line).strip() for line in text.splitlines()]
-    return [name for name in names if name][: MAX_PRESETS + 1]
+    lines = [line for line in text.splitlines() if line.strip()]
+    return [clean_preset_name(line) for line in lines][: MAX_PRESETS + 1]
+
+
+def button_name(number: int, name: str) -> str:
+    """The button's name, such as "Log #1 Treadmill 5k", or "Log #1" for a preset without one."""
+    return f"Log #{number} {clean_preset_name(name)}".strip()
 
 
 def notify_service_for_device(hass: HomeAssistant, device_id: str) -> str | None:
