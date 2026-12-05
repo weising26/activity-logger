@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.ActivityLogger" parent="Theme.Material3.DayNight">
+    <style name="Theme.ActivityLogger" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#2E7D5B</item>
         <item name="colorSecondary">#4F6358</item>
     </style>
