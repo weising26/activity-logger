@@ -1,0 +1,62 @@
+# Pushing a tag such as v0.2.0 builds the signed APK and publishes it as a GitHub release, where
+# Obtainium (on phones) and HACS (in Home Assistant) pick it up.
+#
+# Needs two repository secrets, made with scripts/new-release-key.ps1:
+#   RELEASE_KEYSTORE_BASE64    the signing key, as base64
+#   RELEASE_KEYSTORE_PASSWORD  its password
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the tag matches the app and integration versions
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          integration=$(python3 -c 'import json; print(json.load(open("custom_components/activity_logger/manifest.json"))["version"])')
+          echo "tag $tag, app $app, integration $integration"
+          if [ "$tag" != "$app" ] || [ "$tag" != "$integration" ]; then
+            echo "::error::The tag must be v + the versionName in app/build.gradle.kts and the version in manifest.json."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Build the signed APK
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          ALOG_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$ALOG_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the RELEASE_KEYSTORE_BASE64 and RELEASE_KEYSTORE_PASSWORD secrets first."
+            exit 1
+          fi
+          export ALOG_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$ALOG_KEYSTORE_FILE"
+          bash ./gradlew --no-daemon --console=plain assembleRelease
+          rm "$ALOG_KEYSTORE_FILE"
+          # Only a signed build is named app-release.apk; an unsigned one would stop here.
+          cp app/build/outputs/apk/release/app-release.apk "activity-logger-$GITHUB_REF_NAME.apk"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "activity-logger-$GITHUB_REF_NAME.apk" \
+            --title "Activity Logger $GITHUB_REF_NAME" --generate-notes

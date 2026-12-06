@@ -41,6 +41,15 @@ The app has no account, no server, no ads and no analytics, and no internet perm
 | The privacy screen Health Connect links to | `PrivacyPolicyActivity`, `AndroidManifest.xml` |
 | Saving small settings as JSON | `PresetStore` |
 
+## Installing
+
+Each version is published on the [Releases page](https://github.com/weising26/activity-logger/releases) as `activity-logger-v<version>.apk`.
+
+- **With updates (recommended):** install [Obtainium](https://github.com/ImranR98/Obtainium), tap **Add App**, paste `https://github.com/weising26/activity-logger` and tap **Add**, then **Install**. Obtainium tells you when a new version is out.
+- **Just the APK:** download it on the phone and open it. Android asks you to allow installing apps from your browser or file manager the first time.
+
+The app isn't on Google Play. If you had a version you built yourself (a debug build), uninstall it first: Android only installs an update signed with the same key. Your Health Connect history stays; presets and the Home Assistant key don't.
+
 ## Using it
 
 1. Install the app and open it.
@@ -68,7 +77,7 @@ Copy the `custom_components/activity_logger` folder to `/config/custom_component
 scp -r .\custom_components\activity_logger root@<home assistant address>:/config/custom_components/
 ```
 
-Or add this repository to HACS as a custom repository (category Integration), if HACS can reach it. Then restart Home Assistant.
+Or add this repository to HACS as a custom repository (category Integration), which also tells you about new versions. Then restart Home Assistant.
 
 ### Adding a phone
 
@@ -121,6 +130,22 @@ Needs JDK 17 or newer and the Android SDK.
    ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Or open the folder in Android Studio and press Run.
+
+### Releases
+
+Release builds are signed with a key kept outside the project.
+
+1. Once, run `.\scripts\new-release-key.ps1`. It creates the key in `~\.android-release` and says which two secrets to add to the GitHub repository (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`). Back up the key and its password: phones won't install updates signed with a different key.
+2. For each release, raise `versionCode` and `versionName` in `app/build.gradle.kts` and `version` in `custom_components/activity_logger/manifest.json` (same version), commit, then push a tag:
+
+   ```powershell
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+   [`.github/workflows/release.yml`](.github/workflows/release.yml) builds the signed APK and publishes the release.
+
+To build a signed APK on your own PC after step 1: `.\gradlew.bat assembleRelease` (written to `app/build/outputs/apk/release/app-release.apk`).
 
 ## Versions
 
